@@ -85,6 +85,11 @@ class DiagnosticsManager:
         self.auto_miss_count: int = 0
         self.manual_dump_count: int = 0
 
+    def clear(self) -> None:
+        """Release buffered frames and pending shot snapshots from memory."""
+        self.ring.clear()
+        self._pending.clear()
+
     def _prune_old_dumps(self) -> None:
         if not self.debug_root.is_dir():
             return

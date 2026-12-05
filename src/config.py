@@ -163,6 +163,11 @@ POWERUP_BONUSES = {
 }
 
 # Diagnostics & hotkeys
+FPS_CAP_PRESETS = (15, 30, 45, 60, 90, 120)
+DEFAULT_FPS_CAP = 30
+MIN_FPS_CAP = FPS_CAP_PRESETS[0]
+MAX_FPS_CAP = FPS_CAP_PRESETS[-1]
+
 RING_BUFFER_SECONDS = 5.0
 RING_BUFFER_FPS = 15.0
 MISS_VERIFY_DELAY_SEC = 1.15
@@ -182,4 +187,6 @@ class RuntimeConfig:
     grab_coins: bool = True
     lead_aim_multiplier: float = 1.0
     shot_cooldown_sec: float = SHOOT_COOLDOWN_SEC
+    fps_cap: int = DEFAULT_FPS_CAP
+    debug_logging: bool = False
     game_dir: Path = DEFAULT_ZUMA_DIR

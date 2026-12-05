@@ -94,3 +94,26 @@ def test_diagnostics_ring_buffer_manual_dump_and_auto_miss(tmp_path):
     dump_miss = diag.check_pending_shots(frame, current_ball_count=6, state_summary=post_hit_white, now=21.25)
     assert dump_miss is not None
     assert json.loads((dump_miss / "miss_report.json").read_text())["misfire_type"] == "dump_hit_track"
+
+
+def test_runtime_config_defaults_and_diagnostics_clear(tmp_path):
+    assert config.FPS_CAP_PRESETS == (15, 30, 45, 60, 90, 120)
+    assert config.MIN_FPS_CAP == 15
+    assert config.MAX_FPS_CAP == 120
+
+    cfg = config.RuntimeConfig()
+    assert cfg.fps_cap == 30
+    assert cfg.debug_logging is False
+
+    diag = DiagnosticsManager(debug_root=tmp_path)
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    summary = {"balls": []}
+    diag.record_frame(frame, summary, now=1.0)
+    dec = ShotDecision("shoot", "CONTROL", (450.0, 200.0), "blue", 1, 0, 500.0, 3, 0, 50.0, "match_3")
+    diag.register_shot(frame, dec, pre_ball_count=5, summary=summary, now=1.1)
+
+    assert len(diag.ring) == 1
+    assert len(diag._pending) == 1
+    diag.clear()
+    assert len(diag.ring) == 0
+    assert len(diag._pending) == 0

@@ -164,11 +164,22 @@ class ControlPanel(QtWidgets.QWidget):
         self.chk_powerups.setChecked(True)
         self.chk_coins = QtWidgets.QCheckBox("Grab Safe Coins")
         self.chk_coins.setChecked(True)
+        self.chk_debug_log = QtWidgets.QCheckBox("Debug Logging (Auto-Miss & F9 Buffer)")
+        self.chk_debug_log.setChecked(False)
 
-        for chk in (self.chk_overlay, self.chk_swap, self.chk_powerups, self.chk_coins):
+        for chk in (self.chk_overlay, self.chk_swap, self.chk_powerups, self.chk_coins, self.chk_debug_log):
             ctrl_layout.addWidget(chk)
 
         # Sliders
+        self.lbl_fps_val = QtWidgets.QLabel(f"Tracker FPS Cap: {config.DEFAULT_FPS_CAP} FPS")
+        self.slider_fps = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.slider_fps.setRange(0, len(config.FPS_CAP_PRESETS) - 1)
+        self.slider_fps.setSingleStep(1)
+        self.slider_fps.setPageStep(1)
+        self.slider_fps.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
+        self.slider_fps.setTickInterval(1)
+        self.slider_fps.setValue(config.FPS_CAP_PRESETS.index(config.DEFAULT_FPS_CAP))
+
         self.lbl_lead_val = QtWidgets.QLabel("Lead-Aim Multiplier: 1.00x")
         self.slider_lead = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self.slider_lead.setRange(50, 160)
@@ -179,12 +190,15 @@ class ControlPanel(QtWidgets.QWidget):
         self.slider_cd.setRange(12, 50)
         self.slider_cd.setValue(int(round(config.SHOOT_COOLDOWN_SEC * 100)))
 
+        ctrl_layout.addWidget(self.lbl_fps_val)
+        ctrl_layout.addWidget(self.slider_fps)
         ctrl_layout.addWidget(self.lbl_lead_val)
         ctrl_layout.addWidget(self.slider_lead)
         ctrl_layout.addWidget(self.lbl_cd_val)
         ctrl_layout.addWidget(self.slider_cd)
 
         self.btn_dump = QtWidgets.QPushButton("Snapshot Debug (F9)")
+        self.btn_dump.setEnabled(False)
         ctrl_layout.addWidget(self.btn_dump)
         root.addWidget(ctrl_group)
 
@@ -239,7 +253,9 @@ class ControlPanel(QtWidgets.QWidget):
         self.chk_swap.toggled.connect(lambda v: self.worker.update_config(allow_swap=v))
         self.chk_powerups.toggled.connect(lambda v: self.worker.update_config(prioritize_powerups=v))
         self.chk_coins.toggled.connect(lambda v: self.worker.update_config(grab_coins=v))
+        self.chk_debug_log.toggled.connect(self._on_debug_log_toggled)
 
+        self.slider_fps.valueChanged.connect(self._on_fps_changed)
         self.slider_lead.valueChanged.connect(self._on_lead_changed)
         self.slider_cd.valueChanged.connect(self._on_cd_changed)
         self.btn_dump.clicked.connect(self.worker.request_manual_dump)
@@ -283,6 +299,22 @@ class ControlPanel(QtWidgets.QWidget):
     def _on_overlay_toggled(self, checked: bool) -> None:
         self.overlay.set_enabled(checked)
         self.worker.update_config(show_overlay=checked)
+
+    @QtCore.pyqtSlot(bool)
+    def _on_debug_log_toggled(self, checked: bool) -> None:
+        self.worker.update_config(debug_logging=checked)
+        self.btn_dump.setEnabled(checked)
+        self.lbl_notice.setText(
+            "Debug logging ON (auto-miss dumps & F9 buffer active)."
+            if checked
+            else "Debug logging OFF (saving RAM & disk)."
+        )
+
+    @QtCore.pyqtSlot(int)
+    def _on_fps_changed(self, idx: int) -> None:
+        fps = config.FPS_CAP_PRESETS[max(0, min(len(config.FPS_CAP_PRESETS) - 1, idx))]
+        self.lbl_fps_val.setText(f"Tracker FPS Cap: {fps} FPS")
+        self.worker.update_config(fps_cap=fps)
 
     @QtCore.pyqtSlot(int)
     def _on_lead_changed(self, val: int) -> None:

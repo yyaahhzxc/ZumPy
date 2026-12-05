@@ -327,6 +327,7 @@ class ZumaWorker(QtCore.QThread):
             fps_ema = inst_fps if fps_ema == 0.0 else (0.85 * fps_ema + 0.15 * inst_fps)
 
             cfg = self.get_config_snapshot()
+            target_frame_sec = 1.0 / max(config.MIN_FPS_CAP, min(config.MAX_FPS_CAP, int(cfg.fps_cap)))
             hooked = self.capture.is_hooked()
             if not hooked:
                 hooked = self.capture.find_window()
@@ -453,7 +454,9 @@ class ZumaWorker(QtCore.QThread):
                     show_hud=is_fg,
                 )
                 self.state_updated.emit(payload)
-                time.sleep(0.016)
+                elapsed = time.perf_counter() - t_start
+                if elapsed < target_frame_sec:
+                    time.sleep(target_frame_sec - elapsed)
                 continue
 
             decision = self.solver.decide(level, track_state, frog, coins, cfg, now)
@@ -474,32 +477,40 @@ class ZumaWorker(QtCore.QThread):
                 show_hud=is_fg,
             )
 
-            diag_summary = {
-                "map_id": payload["map_id"],
-                "mode": payload["mode"],
-                "cur_color": payload["cur_color"],
-                "next_color": payload["next_color"],
-                "frog_xy": payload["frog_xy"],
-                "aim_xy": payload["aim_xy"],
-                "reason": payload["reason"],
-                "ball_count": len(track_state.all_balls),
-                "balls": payload["balls"],
-            }
-            self.diagnostics.record_frame(frame_bgr, diag_summary, now)
-
             visible_ball_count = sum(1 for b in track_state.all_balls if not b.in_tunnel_memory)
-            miss_dir = self.diagnostics.check_pending_shots(frame_bgr, visible_ball_count, diag_summary, now)
-            if miss_dir is not None:
-                payload["auto_miss_count"] = self.diagnostics.auto_miss_count
-                self.dump_created_signal.emit(f"Auto-miss saved: {miss_dir.name}")
+            diag_summary: Optional[Dict[str, Any]] = None
+            if cfg.debug_logging:
+                diag_summary = {
+                    "map_id": payload["map_id"],
+                    "mode": payload["mode"],
+                    "cur_color": payload["cur_color"],
+                    "next_color": payload["next_color"],
+                    "frog_xy": payload["frog_xy"],
+                    "aim_xy": payload["aim_xy"],
+                    "reason": payload["reason"],
+                    "ball_count": len(track_state.all_balls),
+                    "balls": payload["balls"],
+                }
+                self.diagnostics.record_frame(frame_bgr, diag_summary, now)
 
-            if self._manual_dump_requested:
-                self._manual_dump_requested = False
-                out = self.diagnostics.dump_manual("manual")
-                if out is not None:
-                    self.dump_created_signal.emit(f"Saved F9 dump: {out.name}")
-                else:
-                    self.dump_created_signal.emit("No gameplay frames buffered yet for F9 dump.")
+                miss_dir = self.diagnostics.check_pending_shots(frame_bgr, visible_ball_count, diag_summary, now)
+                if miss_dir is not None:
+                    payload["auto_miss_count"] = self.diagnostics.auto_miss_count
+                    self.dump_created_signal.emit(f"Auto-miss saved: {miss_dir.name}")
+
+                if self._manual_dump_requested:
+                    self._manual_dump_requested = False
+                    out = self.diagnostics.dump_manual("manual")
+                    if out is not None:
+                        self.dump_created_signal.emit(f"Saved F9 dump: {out.name}")
+                    else:
+                        self.dump_created_signal.emit("No gameplay frames buffered yet for F9 dump.")
+            else:
+                if self.diagnostics.ring or self.diagnostics._pending:
+                    self.diagnostics.clear()
+                if self._manual_dump_requested:
+                    self._manual_dump_requested = False
+                    self.dump_created_signal.emit("Debug logging is OFF. Enable it to save F9 snapshots.")
 
             act_status, override_msg = self.input_ctrl.execute(
                 decision, frog, level.frog_xy, rect, is_fg, paused, cfg, now
@@ -530,11 +541,12 @@ class ZumaWorker(QtCore.QThread):
                         now,
                         flight_delay_sec=flight_delay,
                     )
-                self.diagnostics.register_shot(frame_bgr, decision, visible_ball_count, diag_summary, now)
+                if cfg.debug_logging and diag_summary is not None:
+                    self.diagnostics.register_shot(frame_bgr, decision, visible_ball_count, diag_summary, now)
 
             self.state_updated.emit(payload)
 
-            # Cap loop gently around ~50-60 FPS to keep CPU headroom for Zuma
+            # Cap loop to configured FPS target to keep CPU headroom for Zuma
             elapsed = time.perf_counter() - t_start
-            if elapsed < 0.016:
-                time.sleep(0.016 - elapsed)
+            if elapsed < target_frame_sec:
+                time.sleep(target_frame_sec - elapsed)
